@@ -51,20 +51,74 @@ function Convert-Bytes($bytes) {
     }
 }
 
+# ================= SAFE DECIMAL (POWER) =================
+function Get-DecimalOrNull($v) {
+    if ([string]::IsNullOrWhiteSpace("$v")) { return $null }
+    $r = [decimal]0
+    if ([decimal]::TryParse("$v", [System.Globalization.NumberStyles]::Any, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$r)) { return $r }
+    return $null
+}
+
+# ================= POWER TEXT DAY =================
+function Build-PowerText-Day($pw) {
+    $powerText = "Power: ⚡`r`n"
+    if ($pw) {
+        foreach ($pr in $pw.PSObject.Properties) {
+            if ($pr.Name -ne "Date") {
+                $val = $pr.Value
+                if ([string]::IsNullOrWhiteSpace($val)) {
+                    $powerText += "$($pr.Name): ⚠️ Not measured`r`n"
+                } else {
+                    $powerText += "$($pr.Name): $val W`r`n"
+                }
+            }
+        }
+    } else {
+        $powerText += "⚡ No power data`r`n"
+    }
+    return $powerText
+}
+
+# ================= POWER TEXT WEEK MONTH YEAR ALL (PRECISION AVG) =================
+function Build-PowerText-Range($powerFiltered) {
+    $powerText = "Power: ⚡`r`n"
+    if ($powerFiltered) {
+        $rows = @($powerFiltered)
+        $props = $rows[0].PSObject.Properties | Where-Object { $_.Name -ne "Date" }
+        foreach ($pr in $props) {
+            $sum = [decimal]0
+            $count = 0
+            foreach ($row in $rows) {
+                $v = Get-DecimalOrNull ($row.($pr.Name))
+                if ($null -ne $v) { $sum += $v; $count++ }
+            }
+            if ($count -gt 0) {
+                $powerText += "$($pr.Name): {0:N2} W`r`n" -f ($sum / $count)
+            } else {
+                $powerText += "$($pr.Name): ⚠️ Not measured`r`n"
+            }
+        }
+    } else {
+        $powerText += "⚡ No power data`r`n"
+    }
+    return $powerText
+}
+
 # ================= BUILD LINE DAY =================
-function Build-Line($date,$disk,$load,$temp,$traffic) {
+function Build-Line($date,$disk,$load,$temp,$traffic,$power) {
     $d = $disk | Where-Object { ([datetime]$_.Date).Date -eq ([datetime]$date).Date } | Select-Object -First 1
     $l = $load | Where-Object { ([datetime]$_.Date).Date -eq ([datetime]$date).Date } | Select-Object -First 1
     $t = $temp | Where-Object { ([datetime]$_.Date).Date -eq ([datetime]$date).Date } | Select-Object -First 1
     $r = $traffic | Where-Object { ([datetime]$_.Date).Date -eq ([datetime]$date).Date }
-    if (-not $d -and -not $l -and -not $t -and -not $r) { return $null }
+    $pw = $power | Where-Object { ([datetime]$_.Date).Date -eq ([datetime]$date).Date } | Select-Object -First 1
+    if (-not $d -and -not $l -and -not $t -and -not $r -and -not $pw) { return $null }
     # ================= DISK SAFE =================
     $diskText = "Disk: 💽`r`n"
     if ($d) {
         foreach ($p in $d.PSObject.Properties) {
             if ($p.Name -ne "Date") {
                 $val = if ([string]::IsNullOrWhiteSpace($p.Value)) { "⚠️ Not available" } else { $p.Value }
-                $diskText += "$($p.Name): $val`r`n"
+                $diskText += "$($p.Name): $val %`r`n"
             }
         }
     } else {
@@ -76,7 +130,7 @@ function Build-Line($date,$disk,$load,$temp,$traffic) {
         foreach ($p in $l.PSObject.Properties) {
             if ($p.Name -ne "Date") {
                 $val = if ([string]::IsNullOrWhiteSpace($p.Value)) { "⚠️ Not available" } else { $p.Value }
-                $loadText += "$($p.Name): $val`r`n"
+                $loadText += "$($p.Name): $val %`r`n"
             }
         }
     } else {
@@ -91,13 +145,15 @@ function Build-Line($date,$disk,$load,$temp,$traffic) {
                 if ([string]::IsNullOrWhiteSpace($val)) {
                     $tempText += "$($p.Name): ⚠️ Not measured`r`n"
                 } else {
-                    $tempText += "$($p.Name): $val`r`n"
+                    $tempText += "$($p.Name): $val °C`r`n"
                 }
             }
         }
     } else {
         $tempText += "🌡️ No temperature data`r`n"
     }
+    # ================= POWER =================
+    $powerText = Build-PowerText-Day $pw
     # ================= TRAFFIC =================
     $trafficText = ""
     if ($traffic) {
@@ -152,13 +208,14 @@ Date: $date
 $diskText
 $loadText
 $tempText
+$powerText
 • 🌐 Network Data:
 $trafficText
 "@
 }
 
 # ================= BUILD LINE WEEK MONTH YEAR ALL =================
-function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
+function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic,$power) {
     # ================= FILTER =================
     $diskFiltered = $disk | Where-Object {
         ([datetime]$_.Date) -ge $start -and ([datetime]$_.Date) -le $end
@@ -172,7 +229,10 @@ function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
     $trafficFiltered = $traffic | Where-Object {
         ([datetime]$_.Date) -ge $start -and ([datetime]$_.Date) -le $end
     }
-    if (-not $diskFiltered -and -not $loadFiltered -and -not $tempFiltered -and -not $trafficFiltered) {
+    $powerFiltered = $power | Where-Object {
+        ([datetime]$_.Date) -ge $start -and ([datetime]$_.Date) -le $end
+    }
+    if (-not $diskFiltered -and -not $loadFiltered -and -not $tempFiltered -and -not $trafficFiltered -and -not $powerFiltered) {
         return "🚫 No data in selected range"
     }
     # ================= DISK (PRECISION AVG) =================
@@ -190,7 +250,7 @@ function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
                     $count++
                 }
                 $avg = if ($count -gt 0) { $sum / $count } else { 0 }
-                $diskText += "$($p.Name): {0:N2}`r`n" -f $avg
+                $diskText += "$($p.Name): {0:N2} %`r`n" -f $avg
             }
             else {
                 $diskText += "$($p.Name): ⚠️ Not available`r`n"
@@ -215,7 +275,7 @@ function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
                     $count++
                 }
                 $avg = if ($count -gt 0) { $sum / $count } else { 0 }
-                $loadText += "$($p.Name): {0:N2}`r`n" -f $avg
+                $loadText += "$($p.Name): {0:N2} %`r`n" -f $avg
             }
             else {
                 $loadText += "$($p.Name): ⚠️ Not available`r`n"
@@ -240,7 +300,7 @@ function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
                     $count++
                 }
                 $avg = if ($count -gt 0) { $sum / $count } else { 0 }
-                $tempText += "$($p.Name): {0:N2}`r`n" -f $avg
+                $tempText += "$($p.Name): {0:N2} °C`r`n" -f $avg
             }
             else {
                 $tempText += "$($p.Name): ⚠️ Not measured`r`n"
@@ -250,6 +310,8 @@ function Build-Line-Range($start,$end,$disk,$load,$temp,$traffic) {
     else {
         $tempText += "🌡️ No temperature data`r`n"
     }
+    # ================= POWER (PRECISION AVG) =================
+    $powerText = Build-PowerText-Range $powerFiltered
     # ================= TRAFFIC (FIXED PRECISION SUM) =================
     $trafficText = ""
     if ($trafficFiltered) {
@@ -304,6 +366,7 @@ Date: $($start.ToString("dddd, dd MMMM yyyy")) - $($end.ToString("dddd, dd MMMM 
 $diskText
 $loadText
 $tempText
+$powerText
 • 🌐 Network Data:
 $trafficText
 "@
@@ -371,6 +434,11 @@ function Show-AllData($container, $text) {
         }
         elseif ($line -match "^Temperatures:") {
             $currentColor = [Drawing.Color]::FromArgb(255,180,0)
+            $box.SelectionColor = $currentColor
+            $box.SelectionFont = New-Object Drawing.Font("Segoe UI Emoji",16,[Drawing.FontStyle]::Bold)
+        }
+        elseif ($line -match "^Power:") {
+            $currentColor = [Drawing.Color]::FromArgb(255,105,180)
             $box.SelectionColor = $currentColor
             $box.SelectionFont = New-Object Drawing.Font("Segoe UI Emoji",16,[Drawing.FontStyle]::Bold)
         }
@@ -542,6 +610,7 @@ function Show-AllData($container, $text) {
 		if ($name -match "disk") { $type = "Disk" }
 		elseif ($name -match "load") { $type = "Load" }
 		elseif ($name -match "temp") { $type = "Temperatures" }
+		elseif ($name -match "power") { $type = "Power" }
 		elseif ($name -match "table") { $type = "Network" }
 		else { $type = "Unknown" }
 		$tooltip.SetToolTip($pic, "🏷️ Type: $type`n📄 File: $($file.Name)")
@@ -745,6 +814,11 @@ function Show-Popup($text, $period, $startDate, $endDate) {
             $box.SelectionColor = $currentColor
             $box.SelectionFont = New-Object Drawing.Font("Segoe UI Emoji",16,[Drawing.FontStyle]::Bold)
         }
+        elseif ($line -match "^Power:") {
+            $currentColor = [Drawing.Color]::FromArgb(255,105,180)
+            $box.SelectionColor = $currentColor
+            $box.SelectionFont = New-Object Drawing.Font("Segoe UI Emoji",16,[Drawing.FontStyle]::Bold)
+        }
         elseif ($line -match "^Traffic") {
             $currentColor = [Drawing.Color]::FromArgb(103, 240, 101)
             $box.SelectionColor = $currentColor
@@ -793,6 +867,7 @@ function Show-Popup($text, $period, $startDate, $endDate) {
 		"load"    = "$AppRoot\Data\load_all.csv"
 		"temp"    = "$AppRoot\Data\temperatures_all.csv"
 		"traffic" = "$AppRoot\Data\traffic.csv"
+		"power"   = "$AppRoot\Data\power_all.csv"
 	}
 # ================= METRICS LOADER (GLOBAL - ONLY ONCE) =================
 function Get-MetricsData {
@@ -805,6 +880,7 @@ function Get-MetricsData {
 			load    = @()
 			temp    = @()
 			traffic = @()
+			power   = @()
 		}
 		foreach ($key in $script:MetricsMap.Keys) {
 			$path = $script:MetricsMap[$key]
@@ -1004,6 +1080,7 @@ function Get-MetricsData {
 		if ($name -match "disk") { $type = "Disk" }
 		elseif ($name -match "load") { $type = "Load" }
 		elseif ($name -match "temp") { $type = "Temperatures" }
+		elseif ($name -match "power") { $type = "Power" }
 		elseif ($name -match "table") { $type = "Network" }
 		else { $type = "Unknown" }
 		$tooltip.SetToolTip($pic, "🏷️ Type: $type`n📄 File: $($file.Name)")
@@ -1218,11 +1295,13 @@ function Show-Dashboard {
 	if (-not (Test-Path "$AppRoot\Data\load_all.csv")) { $missingFiles += "load_all.csv" }
 	if (-not (Test-Path "$AppRoot\Data\temperatures_all.csv")) { $missingFiles += "temperatures_all.csv" }
 	if (-not (Test-Path "$AppRoot\Data\traffic.csv")) { $missingFiles += "traffic.csv" }
+	if (-not (Test-Path "$AppRoot\Data\power_all.csv")) { $missingFiles += "power_all.csv" }
 	# ================= LOAD DATA =================
 	$diskData    = @(Load-CSV "$AppRoot\Data\disk_all.csv")
 	$loadData    = @(Load-CSV "$AppRoot\Data\load_all.csv")
 	$tempData    = @(Load-CSV "$AppRoot\Data\temperatures_all.csv")
 	$trafficData = @(Load-CSV "$AppRoot\Data\traffic.csv")
+	$powerData   = @(Load-CSV "$AppRoot\Data\power_all.csv")
 	# ================= EMPTY CHECK =================
 	$isEmpty = (
 		(-not $diskData -or $diskData.Count -eq 0) -and
@@ -1317,6 +1396,7 @@ function Show-Dashboard {
 				$allDates += $loadData     | ForEach-Object { $_.Date }
 				$allDates += $tempData     | ForEach-Object { $_.Date }
 				$allDates += $trafficData  | ForEach-Object { $_.Date }
+				$allDates += $powerData | ForEach-Object { $_.Date }
 				$validDates = $allDates |
 					Where-Object { $_ } |
 					ForEach-Object { 
@@ -1380,7 +1460,7 @@ function Show-Dashboard {
 						[System.Windows.Forms.MessageBox]::Show("🚫 No data for selected date")
 						return
 					}
-					$result = Build-Line $selectedStr $diskData $loadData $tempData $trafficData
+					$result = Build-Line $selectedStr $diskData $loadData $tempData $trafficData $powerData
 					if (-not [string]::IsNullOrWhiteSpace($result)) {
 						Show-Popup $result "DAY" $selectedDate $selectedDate
 					}
@@ -1413,6 +1493,7 @@ function Show-Dashboard {
 			$allDates += $loadData    | ForEach-Object { $_.Date }
 			$allDates += $tempData    | ForEach-Object { $_.Date }
 			$allDates += $trafficData | ForEach-Object { $_.Date }
+			$allDates += $powerData | ForEach-Object { $_.Date }
 			$allDates = $allDates | Where-Object { $_ } | Sort-Object -Unique
 			$masterData = $allDates | ForEach-Object {
 				[PSCustomObject]@{ Date = $_ }
@@ -1479,7 +1560,8 @@ function Show-Dashboard {
 					$diskData `
 					$loadData `
 					$tempData `
-					$trafficData
+					$trafficData `
+					$powerData
 			}
 			elseif ($period -eq "STATUS") {
 				# ================= COLLECT ALL DATES =================
@@ -1488,6 +1570,7 @@ function Show-Dashboard {
 				$allDates += $loadData     | ForEach-Object { $_.Date }
 				$allDates += $tempData     | ForEach-Object { $_.Date }
 				$allDates += $trafficData  | ForEach-Object { $_.Date }
+				$allDates += $powerData | ForEach-Object { $_.Date }
 				$parsedDates = $allDates |
 					Where-Object { $_ } |
 					ForEach-Object { [datetime]$_ } |
@@ -1516,7 +1599,8 @@ function Show-Dashboard {
 						@{ Name="disk_all.csv"; Path="$AppRoot\Data\disk_all.csv"; Data=$diskData },
 						@{ Name="load_all.csv"; Path="$AppRoot\Data\load_all.csv"; Data=$loadData },
 						@{ Name="temperatures_all.csv"; Path="$AppRoot\Data\temperatures_all.csv"; Data=$tempData },
-						@{ Name="traffic.csv"; Path="$AppRoot\Data\traffic.csv"; Data=$trafficData }
+						@{ Name="traffic.csv"; Path="$AppRoot\Data\traffic.csv"; Data=$trafficData },
+						@{ Name="power_all.csv"; Path="$AppRoot\Data\power_all.csv"; Data=$powerData }
 					)
 					foreach ($f in $files) {
 						$exists = Test-Path $f.Path
@@ -1705,10 +1789,10 @@ $folderInfoText
 					$period = $meta.Period
 					if ($period -eq "DAY") {
 						$selectedDate = $meta.Date.ToString("yyyy-MM-dd")
-						$result = Build-Line $selectedDate $diskData $loadData $tempData $trafficData
+						$result = Build-Line $selectedDate $diskData $loadData $tempData $trafficData $powerData
 					}
 					else {
-						$result = Build-Line-Range $meta.Start $meta.End $diskData $loadData $tempData $trafficData
+						$result = Build-Line-Range $meta.Start $meta.End $diskData $loadData $tempData $trafficData $powerData
 					}
 					Show-Popup $result $period $meta.Start $meta.End
 				}
@@ -1846,6 +1930,7 @@ $folderInfoText
 	$allDates += $loadData     | ForEach-Object { $_.Date }
 	$allDates += $tempData     | ForEach-Object { $_.Date }
 	$allDates += $trafficData  | ForEach-Object { $_.Date }
+	$allDates += $powerData | ForEach-Object { $_.Date }
 	$uniqueDays = ($allDates | Where-Object { $_ } | Sort-Object -Unique).Count
 	# container panel (right side inside footer)
 	$dynamicPanel = New-Object Windows.Forms.Panel

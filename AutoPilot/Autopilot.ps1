@@ -401,26 +401,31 @@ function Load-AutoCommandsFromJson {
 Load-AutoCommandsFromJson
 
 $global:CommandToImagePath = @{
-	# Graphs Load Temp
+	# Graphs Load
     "Generate-LoadGraph-Day"    = Join-Path $AppRoot "Data\load_1d.png"
     "Generate-LoadGraph-Week"   = Join-Path $AppRoot "Data\load_7d.png"
     "Generate-LoadGraph-Month"  = Join-Path $AppRoot "Data\load_30d.png"
     "Generate-LoadGraph-Year"   = Join-Path $AppRoot "Data\load_365d.png"
 	"Generate-LoadGraph-All"    = Join-Path $AppRoot "Data\load_Alld.png"
-
+	# Graphs Temp
     "Generate-TempGraph-Day"    = Join-Path $AppRoot "Data\temperature_1d.png"
     "Generate-TempGraph-Week"   = Join-Path $AppRoot "Data\temperature_7d.png"
     "Generate-TempGraph-Month"  = Join-Path $AppRoot "Data\temperature_30d.png"
     "Generate-TempGraph-Year"   = Join-Path $AppRoot "Data\temperature_365d.png"
 	"Generate-TempGraph-All"    = Join-Path $AppRoot "Data\temperature_Alld.png"
-
+	# Graphs Load Disk
 	"Generate-DiskGraph-Day"    = Join-Path $AppRoot "Data\disk_1d.png"
     "Generate-DiskGraph-Week"   = Join-Path $AppRoot "Data\disk_7d.png"
     "Generate-DiskGraph-Month"  = Join-Path $AppRoot "Data\disk_30d.png"
     "Generate-DiskGraph-Year"   = Join-Path $AppRoot "Data\disk_365d.png"
 	"Generate-DiskGraph-All"    = Join-Path $AppRoot "Data\disk_Alld.png"
 	"Take-Screenshot"           = Join-Path $AppRoot "Screenshot\screenshot.png"
-
+	# Graphs Power Consumption
+	"Generate-PowerGraph-Day"   = Join-Path $AppRoot "Data\power_1d.png"
+    "Generate-PowerGraph-Week"  = Join-Path $AppRoot "Data\power_7d.png"
+    "Generate-PowerGraph-Month" = Join-Path $AppRoot "Data\power_30d.png"
+    "Generate-PowerGraph-Year"  = Join-Path $AppRoot "Data\power_365d.png"
+	"Generate-PowerGraph-All"   = Join-Path $AppRoot "Data\power_Alld.png"
 	# Table Network Traffic
 	"Generate-TableGraph-Day"   = Join-Path $AppRoot "Data\table_1d.png"
 	"Generate-TableGraph-Week"  = Join-Path $AppRoot "Data\table_7d.png"
@@ -531,6 +536,7 @@ $ManualCommands = @{
 	# System commands
     "/system_status"      = @{ Cmd = "System-Status" }
 	"/system_settings"    = @{ Cmd = "System-Settings" }
+	"/power"              = @{ Cmd = "Power-Consumption" }
 	"/ping"               = @{ Cmd = "Get-NetworkStatus" }
 	"/autopilot_log"      = @{ Cmd = "Autopilot-Log" } 
 	"/update_log"         = @{ Cmd = "Update-Log" }
@@ -598,6 +604,12 @@ $ManualCommands = @{
     "/disk_month"         = @{ Cmd = "Generate-DiskGraph-Month" }
     "/disk_year"          = @{ Cmd = "Generate-DiskGraph-Year" }
 	"/disk_all"           = @{ Cmd = "Generate-DiskGraph-All" }
+    # Graph Power Consumption commands
+	"/power_day"          = @{ Cmd = "Generate-PowerGraph-Day" }
+    "/power_week"         = @{ Cmd = "Generate-PowerGraph-Week" }
+    "/power_month"        = @{ Cmd = "Generate-PowerGraph-Month" }
+    "/power_year"         = @{ Cmd = "Generate-PowerGraph-Year" }
+	"/power_all"          = @{ Cmd = "Generate-PowerGraph-All" }
 	# Table Net Traffic commands
 	"/table_day"          = @{ Cmd = "Generate-TableGraph-Day" }
 	"/table_week"         = @{ Cmd = "Generate-TableGraph-Week" }
@@ -1029,7 +1041,7 @@ function Start-Monitoring {
     }
     # --- Kreiraj ili osvezi start flag so timestamp ---
     Set-Content -Path $monitoringStartFlag -Value $timestamp -Encoding UTF8
-    Add-Content -Path $Global:LogFile -Value "[$timestamp] Monitoring Start in $timestamp"
+    Add-Content -Path $Global:LogFile -Value "[$timestamp] Monitoring Start in $timestamp" -Encoding UTF8
     # --- Start Worker proces ---
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = "powershell.exe"
@@ -1998,6 +2010,81 @@ function Invoke-SystemSettingsCallback {
     }
 }
 
+##### Power Graphs Function #####
+# Get Power Consumption View 
+function Get-PowerConsumptionView {
+    $keyboard = [System.Collections.Generic.List[object]]::new()
+    [void]$keyboard.Add([object[]]@(
+        @{ text = "📅 Day"; callback_data = "power_graph:Day" }
+        @{ text = "📅 Week"; callback_data = "power_graph:Week" }
+    ))
+    [void]$keyboard.Add([object[]]@(
+        @{ text = "📅 Month"; callback_data = "power_graph:Month" }
+        @{ text = "📅 Year"; callback_data = "power_graph:Year" }
+    ))
+    [void]$keyboard.Add([object[]]@(
+        @{ text = "📅 All"; callback_data = "power_graph:All" }
+    ))
+    $footer = "`n" + ("-" * 18) + "`n🔰 AutoPilot | Start Menu - /start"
+    return @{
+        Text           = "📊 Graphs Power Consumption" + $footer
+        InlineKeyboard = $keyboard.ToArray()
+    }
+}
+# Power Consumption
+function Power-Consumption {
+    param([string]$ChatId)
+    if ([string]::IsNullOrWhiteSpace($ChatId)) {
+        return "⚠️ Could not display power graphs: ChatId is empty."
+    }
+    $view = Get-PowerConsumptionView
+    $payload = @{
+        chat_id      = $ChatId
+        text         = $view.Text
+        reply_markup = @{ inline_keyboard = $view.InlineKeyboard }
+    }
+    try {
+        $json = $payload | ConvertTo-Json -Depth 10 -Compress
+        $result = Invoke-RestMethod `
+            -Uri "https://api.telegram.org/bot$telegramBotToken/sendMessage" `
+            -Method Post `
+            -ContentType "application/json; charset=utf-8" `
+            -Body $json `
+            -ErrorAction Stop
+        if (-not $result.ok) {
+            return "⚠️ Telegram error: $($result.description)"
+        }
+        return $null
+    }
+    catch {
+        return "⚠️ Could not display power graphs: $($_.Exception.Message)"
+    }
+}
+# Invoke Power Consumption Callback
+function Invoke-PowerConsumptionCallback {
+    param([object]$CallbackQuery)
+    $data = [string]$CallbackQuery.data
+    if ($data -notmatch '^power_graph:(Day|Week|Month|Year|All)$') {
+        return
+    }
+    $period = $Matches[1]
+    $callbackId = [string]$CallbackQuery.id
+    if (
+        $OwnerId -and
+        [string]$CallbackQuery.from.id -ne [string]$OwnerId
+    ) {
+        Send-SystemCallbackAnswer `
+            -CallbackQueryId $callbackId `
+            -Text "⛔ Not authorized." `
+            -ShowAlert $true
+        return
+    }
+    Send-SystemCallbackAnswer `
+        -CallbackQueryId $callbackId `
+        -Text "📊 Generating the $period power graph."
+    Send-Graph -GraphType "Power" -Period $period
+}
+
 # Temperatura CPU GPU MB DISK 
 function Get-Temperatures {
     param(
@@ -2547,8 +2634,8 @@ function Process-Log {
 function Send-Graph {
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("Load","Temp","Disk","Table")]
-        [string]$GraphType,   # Load, Temp, Disk, Table
+        [ValidateSet("Load","Temp","Disk","Power","Table")]
+        [string]$GraphType,   # Load, Temp, Disk, Power, Table
 
         [Parameter(Mandatory)]
         [ValidateSet("Day","Week","Month","Year","All")]  # Додадено "All"
@@ -2685,8 +2772,9 @@ function Show-HelpMenu {
 🔷/autopilot_log  AP Log
 🔷/process_log  PCC Log
 🔷/data_log  Data Log
-🔷/update_log AP Update Log
+🔷/update_log  AP Update Log
 🔷/temp  Temperature System
+🔷/power  Power Consumption
 🔷/hardware_load  LHM Load
 🔷/hardware_data  LHM Data 
 🔷/monitor_open  System Monitor Open
@@ -2873,6 +2961,7 @@ function Process-ManualCommands {
 		if ($update.callback_query) {
 			Invoke-VLCStationCallback -CallbackQuery $update.callback_query # Vlc Play List
 			Invoke-SystemSettingsCallback -CallbackQuery $update.callback_query # System-Settings
+			Invoke-PowerConsumptionCallback -CallbackQuery $update.callback_query # Power-Consumption
 			continue
 		}
         if (-not ($update.message -and $update.message.text)) {
@@ -3230,6 +3319,13 @@ Unauthorized Access Attempt!
 								Send-TelegramMessage -message $response -chatId $chatId
 							}
 						}
+						# Power-Consumption
+						"Power-Consumption" {
+							$response = Power-Consumption -ChatId $chatId
+							if ($response) {
+								Send-TelegramMessage -message $response -chatId $chatId
+							}
+						}
 						"Process-Start" { Process-Start }
 						"Process-Stop" { Process-Stop }
 						"Play-VLC" {
@@ -3290,22 +3386,27 @@ Unauthorized Access Attempt!
                             $msg = Manage-PiScheduledTasks -Action "status"
                             Send-TelegramMessage -message $msg
                         }
-						# Graph - Load Temperature Disk - Day Week Month Year All
-						"Generate-LoadGraph-Day"   { Send-Graph -GraphType "Load" -Period "Day" }
-						"Generate-LoadGraph-Week"  { Send-Graph -GraphType "Load" -Period "Week" }
-						"Generate-LoadGraph-Month" { Send-Graph -GraphType "Load" -Period "Month" }
-						"Generate-LoadGraph-Year"  { Send-Graph -GraphType "Load" -Period "Year" }
-						"Generate-LoadGraph-All"   { Send-Graph -GraphType "Load" -Period "All" }
-						"Generate-TempGraph-Day"   { Send-Graph -GraphType "Temp" -Period "Day" }
-						"Generate-TempGraph-Week"  { Send-Graph -GraphType "Temp" -Period "Week" }
-						"Generate-TempGraph-Month" { Send-Graph -GraphType "Temp" -Period "Month" }
-						"Generate-TempGraph-Year"  { Send-Graph -GraphType "Temp" -Period "Year" }
-						"Generate-TempGraph-All"   { Send-Graph -GraphType "Temp" -Period "All" }
-						"Generate-DiskGraph-Day"   { Send-Graph -GraphType "Disk" -Period "Day" }
-						"Generate-DiskGraph-Week"  { Send-Graph -GraphType "Disk" -Period "Week" }
-						"Generate-DiskGraph-Month" { Send-Graph -GraphType "Disk" -Period "Month" }
-						"Generate-DiskGraph-Year"  { Send-Graph -GraphType "Disk" -Period "Year" }
-						"Generate-DiskGraph-All"   { Send-Graph -GraphType "Disk" -Period "All" }
+						# Graph - Load Temperature Disk Power Consumption - Day Week Month Year All
+						"Generate-LoadGraph-Day"    { Send-Graph -GraphType "Load" -Period "Day" }
+						"Generate-LoadGraph-Week"   { Send-Graph -GraphType "Load" -Period "Week" }
+						"Generate-LoadGraph-Month"  { Send-Graph -GraphType "Load" -Period "Month" }
+						"Generate-LoadGraph-Year"   { Send-Graph -GraphType "Load" -Period "Year" }
+						"Generate-LoadGraph-All"    { Send-Graph -GraphType "Load" -Period "All" }
+						"Generate-TempGraph-Day"    { Send-Graph -GraphType "Temp" -Period "Day" }
+						"Generate-TempGraph-Week"   { Send-Graph -GraphType "Temp" -Period "Week" }
+						"Generate-TempGraph-Month"  { Send-Graph -GraphType "Temp" -Period "Month" }
+						"Generate-TempGraph-Year"   { Send-Graph -GraphType "Temp" -Period "Year" }
+						"Generate-TempGraph-All"    { Send-Graph -GraphType "Temp" -Period "All" }
+						"Generate-DiskGraph-Day"    { Send-Graph -GraphType "Disk" -Period "Day" }
+						"Generate-DiskGraph-Week"   { Send-Graph -GraphType "Disk" -Period "Week" }
+						"Generate-DiskGraph-Month"  { Send-Graph -GraphType "Disk" -Period "Month" }
+						"Generate-DiskGraph-Year"   { Send-Graph -GraphType "Disk" -Period "Year" }
+						"Generate-DiskGraph-All"    { Send-Graph -GraphType "Disk" -Period "All" }
+						"Generate-PowerGraph-Day"   { Send-Graph -GraphType "Power" -Period "Day" }
+						"Generate-PowerGraph-Week"  { Send-Graph -GraphType "Power" -Period "Week" }
+						"Generate-PowerGraph-Month" { Send-Graph -GraphType "Power" -Period "Month" }
+						"Generate-PowerGraph-Year"  { Send-Graph -GraphType "Power" -Period "Year" }
+						"Generate-PowerGraph-All"   { Send-Graph -GraphType "Power" -Period "All" }
 						# Table - Network Traffic - Day Week Month Year All
 						"Generate-TableGraph-Day"   { Send-Graph -GraphType "Table" -Period "Day" }
 						"Generate-TableGraph-Week"  { Send-Graph -GraphType "Table" -Period "Week" }

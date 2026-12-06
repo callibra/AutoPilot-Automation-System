@@ -649,6 +649,7 @@ function Data-Folder             { Open-Folder "$PSScriptRoot\Data" }
 function Load-Archive            { Open-Folder "$PSScriptRoot\Archive\Load" } 
 function Temp-Archive            { Open-Folder "$PSScriptRoot\Archive\Temperature" } 
 function Disk-Archive            { Open-Folder "$PSScriptRoot\Archive\Disk" } 
+function Power-Archive           { Open-Folder "$PSScriptRoot\Archive\Power" } 
 function Table-Archive           { Open-Folder "$PSScriptRoot\Archive\Table" } 
 
 # === lIVE PANEL ===

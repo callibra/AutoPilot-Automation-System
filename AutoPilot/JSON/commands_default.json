@@ -189,6 +189,51 @@
       "Mode": ["loop"],
       "Day": [""]
     },
+	"/power_day": {
+      "Cmd": "Generate-PowerGraph-Day",
+      "Description": "Generates daily ⚡ power consumption graph",
+      "Times": ["22:22:00"],
+      "RepeatIntervalMinutes": [0, 0],
+      "Type": "daily",
+      "Mode": ["loop", "loop"],
+      "Day": ["", ""]
+    },
+    "/power_week": {
+      "Cmd": "Generate-PowerGraph-Week",
+      "Description": "Generates weekly ⚡ power consumption graph",
+      "Times": ["22:23:00"],
+      "RepeatIntervalMinutes": [0],
+      "Type": "weekly",
+      "Mode": ["loop"],
+      "Day": [""]
+    },
+    "/power_month": {
+      "Cmd": "Generate-PowerGraph-Month",
+      "Description": "Generates monthly ⚡ power consumption graph",
+      "Times": ["22:24:00"],
+      "RepeatIntervalMinutes": [0],
+      "Type": "monthly",
+      "Mode": ["loop"],
+      "Day": [""]
+    },
+    "/power_year": {
+      "Cmd": "Generate-PowerGraph-Year",
+      "Description": "Generates yearly ⚡ power consumption graph",
+      "Times": ["22:25:00"],
+      "RepeatIntervalMinutes": [0],
+      "Type": "yearly",
+      "Mode": ["loop"],
+      "Day": [""]
+    },
+    "/power_all": {
+      "Cmd": "Generate-PowerGraph-All",
+      "Description": "Generates full historical ⚡ power consumption graph",
+      "Times": ["22:26:00"],
+      "RepeatIntervalMinutes": [0],
+      "Type": "yearly",
+      "Mode": ["loop"],
+      "Day": [""]
+    },
 	"/table_day": {
 	  "Cmd": "Generate-TableGraph-Day",
 	  "Description": "Generates daily statistics 📊 table",

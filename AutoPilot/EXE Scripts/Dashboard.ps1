@@ -294,6 +294,13 @@ $ManualCommands = @{
     "/disk_year"          = @{ Cmd = "Generate-DiskGraph-Year" }
     "/disk_all"           = @{ Cmd = "Generate-DiskGraph-All" }
 	"/disk_archive"       = @{ Cmd = "Disk-Archive" }
+	# Graph Power Consumption commands
+	"/power_day"          = @{ Cmd = "Generate-PowerGraph-Day" }
+    "/power_week"         = @{ Cmd = "Generate-PowerGraph-Week" }
+    "/power_month"        = @{ Cmd = "Generate-PowerGraph-Month" }
+    "/power_year"         = @{ Cmd = "Generate-PowerGraph-Year" }
+	"/power_all"          = @{ Cmd = "Generate-PowerGraph-All" }
+	"/power_archive"      = @{ Cmd = "Power-Archive" }
     # Table Net Traffic commands
     "/table_day"          = @{ Cmd = "Generate-TableGraph-Day" }
     "/table_week"         = @{ Cmd = "Generate-TableGraph-Week" }
@@ -337,6 +344,12 @@ $LoadGraphPaths = @{
     "Generate-DiskGraph-Month"  = "$AppRoot\Data\disk_30d.png"
     "Generate-DiskGraph-Year"   = "$AppRoot\Data\disk_365d.png"
     "Generate-DiskGraph-All"    = "$AppRoot\Data\disk_Alld.png"
+	# Power Consumption
+	"Generate-PowerGraph-Day"   = "$AppRoot\Data\power_1d.png"
+    "Generate-PowerGraph-Week"  = "$AppRoot\Data\power_7d.png"
+    "Generate-PowerGraph-Month" = "$AppRoot\Data\power_30d.png"
+    "Generate-PowerGraph-Year"  = "$AppRoot\Data\power_365d.png"
+	"Generate-PowerGraph-All"   = "$AppRoot\Data\power_Alld.png"
     # Table
     "Generate-TableGraph-Day"   = "$AppRoot\Data\table_1d.png"
     "Generate-TableGraph-Week"  = "$AppRoot\Data\table_7d.png"
@@ -742,6 +755,7 @@ function Show-ImagePopup {
                 '^temperature_' { $subFolder = 'Temperature' }
                 '^table_'       { $subFolder = 'Table' }
                 '^disk_'        { $subFolder = 'Disk' }
+                '^power_'       { $subFolder = 'Power' }
                 '^screenshot'   { $subFolder = 'ScreenShot' }
                 default         { $subFolder = 'Other' }
             }
@@ -1430,6 +1444,24 @@ $xaml = @"
                     <Button x:Name="btnDiskYear" Content="💾 Disk Year" Style="{StaticResource ModernButton}"/>
                     <Button x:Name="btnDiskAll" Content="💾 Disk All" Style="{StaticResource ModernButton}"/>
 					<Button x:Name="btnDiskArchive" Content="📂 Disk Archive" Style="{StaticResource ModernButton}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+		
+	    <!-- GRAPH POWER COMSUMPTION COMMANDS -->
+	    <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <TextBlock FontSize="19" FontWeight="SemiBold" Foreground="#85AAED" VerticalAlignment="Center">Graph Power Unit 📈</TextBlock>
+                </StackPanel>
+                <Border Height="1" Background="#444954" Margin="0,0,0,8"/>
+                <WrapPanel>
+                    <Button x:Name="btnPowerDay" Content="⚡ Power Day" Style="{StaticResource ModernButton}"/>
+                    <Button x:Name="btnPowerWeek" Content="⚡ Power Week" Style="{StaticResource ModernButton}"/>
+                    <Button x:Name="btnPowerMonth" Content="⚡ Power Month" Style="{StaticResource ModernButton}"/>
+                    <Button x:Name="btnPowerYear" Content="⚡ Power Year" Style="{StaticResource ModernButton}"/>
+                    <Button x:Name="btnPowerAll" Content="⚡ Power All" Style="{StaticResource ModernButton}"/>
+					<Button x:Name="btnPowerArchive" Content="📂 Power Archive" Style="{StaticResource ModernButton}"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -4965,6 +4997,14 @@ $window.FindName("btnDiskMonth").Add_Click({ Invoke-ManualCommand "/disk_month" 
 $window.FindName("btnDiskYear").Add_Click({ Invoke-ManualCommand "/disk_year" })
 $window.FindName("btnDiskAll").Add_Click({ Invoke-ManualCommand "/disk_all" })
 $window.FindName("btnDiskArchive").Add_Click({ Invoke-ManualCommand "/disk_archive" })
+
+# Graph Power Consumption
+$window.FindName("btnPowerDay").Add_Click({ Invoke-ManualCommand "/power_day" })
+$window.FindName("btnPowerWeek").Add_Click({ Invoke-ManualCommand "/power_week" })
+$window.FindName("btnPowerMonth").Add_Click({ Invoke-ManualCommand "/power_month" })
+$window.FindName("btnPowerYear").Add_Click({ Invoke-ManualCommand "/power_year" })
+$window.FindName("btnPowerAll").Add_Click({ Invoke-ManualCommand "/power_all" })
+$window.FindName("btnPowerArchive").Add_Click({ Invoke-ManualCommand "/power_archive" })
 
 # Table Net Traffic
 $window.FindName("btnTableDay").Add_Click({ Invoke-ManualCommand "/table_day" })

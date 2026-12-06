@@ -1292,7 +1292,7 @@ function Write-ProcessAuditLog {
             '^ALLOWED PROCESS ENDED$'             { '🔵'; break }
             '^BLOCKED PROCESS STARTED$'           { '🚨'; break }
             '^BLOCKED PROCESS DETECTED$'          { '🚫'; break }
-            '^BLOCKED PROCESS ENDED$'             { '⚫'; break }
+            '^BLOCKED PROCESS ENDED$'             { '⛔'; break }
             '^BLOCKED PROCESS TERMINATED$'        { '🛑'; break }
             '^BLOCKED TERMINATION FAILED$'        { '❌'; break }
             '^BLOCKED TERMINATION SKIPPED$'       { '⚠️'; break }

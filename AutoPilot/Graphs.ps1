@@ -6,20 +6,24 @@ function Generate-LoadGraph-Week  { return Generate-LoadGraph -PeriodDays 7 }
 function Generate-LoadGraph-Month { return Generate-LoadGraph -PeriodDays 30 }
 function Generate-LoadGraph-Year  { return Generate-LoadGraph -PeriodDays 365 }
 function Generate-LoadGraph-All   { return Generate-LoadGraph -PeriodDays "All" }
-
 #################  TEMP  ###################
 function Generate-TempGraph-Day   { return Generate-TempGraph -PeriodDays 1 }
 function Generate-TempGraph-Week  { return Generate-TempGraph -PeriodDays 7 }
 function Generate-TempGraph-Month { return Generate-TempGraph -PeriodDays 30 }
 function Generate-TempGraph-Year  { return Generate-TempGraph -PeriodDays 365 }
 function Generate-TempGraph-All   { return Generate-TempGraph -PeriodDays "All" }
-
 #################  DISK  ###################
 function Generate-DiskGraph-Day   { return Generate-DiskGraph -PeriodDays 1 }
 function Generate-DiskGraph-Week  { return Generate-DiskGraph -PeriodDays 7 }
 function Generate-DiskGraph-Month { return Generate-DiskGraph -PeriodDays 30 }
 function Generate-DiskGraph-Year  { return Generate-DiskGraph -PeriodDays 365 }
 function Generate-DiskGraph-All   { return Generate-DiskGraph -PeriodDays "All" }
+#################  POWER CONSUMPTION  ###################
+function Generate-PowerGraph-Day   { return Generate-PowerGraph -PeriodDays 1 }
+function Generate-PowerGraph-Week  { return Generate-PowerGraph -PeriodDays 7 }
+function Generate-PowerGraph-Month { return Generate-PowerGraph -PeriodDays 30 }
+function Generate-PowerGraph-Year  { return Generate-PowerGraph -PeriodDays 365 }
+function Generate-PowerGraph-All   { return Generate-PowerGraph -PeriodDays "All" }
 
 ##########  Funkcija za Agregacija  ##############
 function Preprocess-Data {
@@ -575,7 +579,7 @@ function Generate-TempGraph {
 			$max = ($values | Measure-Object -Maximum).Maximum
 			$min = ($values | Measure-Object -Minimum).Minimum
 			$avg = [Math]::Round(($values | Measure-Object -Average).Average, 2)
-			$stats += "$col - Max: $max, Min: $min, Avg: $avg"
+			$stats += "$col - Max: $max °C, Min: $min °C, Avg: $avg °C"
 		} else {
 			$stats += "$col - No Data"
 		}
@@ -938,6 +942,240 @@ function Generate-DiskGraph {
     $outputFile = Join-Path $DataFolder "disk_${PeriodDays}d.png"
     $chart.SaveImage($outputFile, 'Png')
     return @{ DiskGraph=$outputFile; Stats=$stats }
+}
+
+#################  Funkcija za Generiranje na grafikon za POWER (Watt) so Statistika  ###################
+function Generate-PowerGraph {
+    param(
+        [Object]$PeriodDays = 1,  # може да биде int или "All"
+        [string]$DataFolder = "$PSScriptRoot\Data"
+    )
+
+    function Has-ValidData {
+        param ([object[]]$data)
+        foreach ($item in $data) {
+            if ($item -ne $null -and $item -ne "") {
+                if ($item -as [double] -or $item -eq 0) { return $true }
+            }
+        }
+        return $false
+    }
+
+    # Избор на CSV според период
+    $powerCsv = if ($PeriodDays -eq 365 -or $PeriodDays -eq "All") {
+        Join-Path $DataFolder "power_all.csv"
+    } else {
+        Join-Path $DataFolder "power.csv"
+    }
+
+    if (-not (Test-Path $powerCsv)) {
+        $msg = "Power CSV file not found at path: $powerCsv"
+        Write-Host $msg
+        return @{ Status = "Error"; Message = $msg }
+    }
+
+    $rawData = Import-Csv $powerCsv
+    if (-not $rawData -or $rawData.Count -eq 0) {
+        $msg = "Power CSV file is empty: $powerCsv"
+        Write-Host $msg
+        return @{ Status = "Error"; Message = $msg }
+    }
+
+    # Филтрирање само ако е број на денови, не за "All"
+    if ($PeriodDays -is [int] -and $PeriodDays -ne 365) {
+        $startDate = (Get-Date).AddDays(-$PeriodDays)
+        $rawData = $rawData | Where-Object {
+            try { [datetime]::Parse($_.Timestamp) -ge $startDate } catch { $false }
+        }
+    }
+
+    # Preprocess-Data
+    $powerData = Preprocess-Data -data $rawData -PeriodDays $PeriodDays
+    if (-not $powerData -or $powerData.Count -eq 0) {
+        Write-Host "No power data found after preprocessing."
+        return "No power data found for last $PeriodDays days."
+    }
+
+    # Автоматско наоѓање на Power колони (CPU и сите GPU); Hours_Monitored и Energy_Wh не се цртаат
+    $powerColumns = $powerData[0].PSObject.Properties.Name | Where-Object { $_ -match '_Power(_Avg)?$' }
+    if (-not $powerColumns -or @($powerColumns).Count -eq 0) {
+        Write-Host "No power columns found in CSV."
+        return "No power columns found in CSV."
+    }
+
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Windows.Forms.DataVisualization
+
+    function Get-SeriesColor($index) {
+        $colors = @(
+            [System.Drawing.Color]::FromArgb(255,31,119,180),
+            [System.Drawing.Color]::FromArgb(255,255,127,14),
+            [System.Drawing.Color]::FromArgb(255,44,160,44),
+            [System.Drawing.Color]::FromArgb(255,214,39,40),
+            [System.Drawing.Color]::FromArgb(255,148,103,189),
+			[System.Drawing.Color]::FromArgb(255,255,0,255),     # magenta
+		    [System.Drawing.Color]::FromArgb(255,0,0,139)        # darkblue
+        )
+        return $colors[$index % $colors.Length]
+    }
+
+    # Статистика
+	$stats = @()
+	foreach ($col in $powerColumns) {
+		$colName = (($col -replace '_Avg$', '') -replace '_Power$', '') -replace '_', ' '
+		$values = $powerData.$col | Where-Object { $_ -as [double] }
+		if ($values.Count -ge 2) {
+			$max = [math]::Round(($values | Measure-Object -Maximum).Maximum, 2)
+			$min = [math]::Round(($values | Measure-Object -Minimum).Minimum, 2)
+			$avg = [math]::Round(($values | Measure-Object -Average).Average, 2)
+			$stats += "$colName - Max: $max W, Min: $min W, Avg: $avg W"
+		} else {
+			$stats += "$colName - No Data"
+		}
+	}
+
+	$statText = "=== Power Statistics for $PeriodDays days ===`n" + ($stats -join "`n")
+
+    # Генерација на график
+    $chart = New-Object System.Windows.Forms.DataVisualization.Charting.Chart
+    $chart.Width = 900; $chart.Height = 855; $chart.BackColor = [System.Drawing.Color]::WhiteSmoke
+
+    $chartArea = New-Object System.Windows.Forms.DataVisualization.Charting.ChartArea
+    $chartArea.AxisX.Title = "Time (Auto)"
+	$chartArea.AxisX.TitleFont = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
+	$chartArea.AxisX.TitleForeColor = [System.Drawing.Color]::DarkGreen  # боја на X Axis title
+	$chartArea.AxisY.Title = "Power  (Watt)"
+	$chartArea.AxisY.TitleFont = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
+	$chartArea.AxisY.TitleForeColor = [System.Drawing.Color]::DarkRed    # боја на Y Axis title
+    $chartArea.AxisX.LabelStyle.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+    $chartArea.AxisY.LabelStyle.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+    $chartArea.AxisX.MajorGrid.LineColor = [System.Drawing.Color]::LightGray
+    $chartArea.AxisY.MajorGrid.LineColor = [System.Drawing.Color]::LightGray
+    $chartArea.AxisX.MajorGrid.LineDashStyle = 'Dash'
+    $chartArea.AxisY.MajorGrid.LineDashStyle = 'Dash'
+    $chartArea.AxisX.LabelStyle.Angle = -45
+
+    switch ($PeriodDays) {
+        1   { $chartArea.AxisX.LabelStyle.Format = "HH:mm:ss" }
+        7   { $chartArea.AxisX.LabelStyle.Format = "MM-dd HH:mm" }
+        30  { $chartArea.AxisX.LabelStyle.Format = "MM-dd HH:mm" }
+        365 { $chartArea.AxisX.LabelStyle.Format = "MM-dd" }
+        "All" { $chartArea.AxisX.LabelStyle.Format = "yyyy-MM" } # за месечни просеци
+    }
+
+    $chartArea.Position.Auto = $false
+    $chartArea.Position = New-Object System.Windows.Forms.DataVisualization.Charting.ElementPosition(5, 3, 90, 80)
+    $chartArea.InnerPlotPosition.Auto = $false
+    $chartArea.InnerPlotPosition = New-Object System.Windows.Forms.DataVisualization.Charting.ElementPosition(10, 10, 85, 70)
+    $chart.ChartAreas.Add($chartArea)
+
+    $legend = New-Object System.Windows.Forms.DataVisualization.Charting.Legend
+    $legend.Font = New-Object System.Drawing.Font("Segoe UI Emoji", 10)
+    $legend.Docking = 'Top'; $legend.Alignment = 'Center'
+    $chart.Legends.Add($legend)
+
+    $global:NoDataMessageSent = $false
+    $index = 0
+    foreach ($col in $powerColumns) {
+        $colName = (($col -replace '_Avg$', '') -replace '_Power$', '') -replace '_', ' '
+        $dataSeries = $powerData.$col
+        if (-not $dataSeries -or $dataSeries.Count -eq 0) { $index++; continue }
+
+        $hasData = Has-ValidData -data $dataSeries
+        $series = New-Object System.Windows.Forms.DataVisualization.Charting.Series
+        $series.Name = if ($hasData) { $colName } else { "$colName❗" }
+        $series.ChartType = 'Line'
+        $series.Color = Get-SeriesColor $index
+        $series.BorderWidth = 3
+        $series.XValueType = 'DateTime'
+
+        $xValues = $powerData | ForEach-Object { $_.Timestamp }
+        $yValues = $dataSeries
+
+        if ($xValues.Count -ge 2 -and $xValues.Count -eq $yValues.Count) {
+            $series.Points.DataBindXY($xValues, $yValues)
+        } else {
+            if (-not $global:NoDataMessageSent) {
+                Write-Host "Not enough data for the chart, or the number of X and Y values do not match."
+                $noDataAnnotation = New-Object System.Windows.Forms.DataVisualization.Charting.TextAnnotation
+                $noDataAnnotation.Text="No Data for create Power Graph"
+                $noDataAnnotation.ForeColor = [System.Drawing.Color]::Red
+                $noDataAnnotation.Font = New-Object System.Drawing.Font("Segoe UI", 18, [System.Drawing.FontStyle]::Bold)
+                $noDataAnnotation.Alignment = [System.Drawing.ContentAlignment]::MiddleCenter
+                $noDataAnnotation.AnchorX = 50; $noDataAnnotation.AnchorY = 50
+                $chart.Annotations.Add($noDataAnnotation)
+                $global:NoDataMessageSent = $true
+            }
+        }
+        $chart.Series.Add($series)
+        $index++
+    }
+	Add-PeriodAnnotation -chart $chart -PeriodDays $PeriodDays -GraphType "Power"   ### TITLE TEXT
+
+    # Додавање на статистика
+    $annotation = New-Object System.Windows.Forms.DataVisualization.Charting.TextAnnotation
+    $annotation.Text = $statText
+    $annotation.AnchorX = 50; $annotation.AnchorY = 95
+    $annotation.ForeColor = [System.Drawing.Color]::DarkBlue
+    $annotation.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+    $annotation.Alignment = [System.Drawing.ContentAlignment]::MiddleCenter
+    $annotation.AxisX = $null; $annotation.AxisY = $null
+    $chart.Annotations.Add($annotation)
+	
+	# --- Chart позадина и подготовка ---
+	$chart.BackColor = [Drawing.Color]::WhiteSmoke
+	$bmp = New-Object Drawing.Bitmap $chart.Width, $chart.Height
+	$g = [Drawing.Graphics]::FromImage($bmp)
+	$g.Clear([Drawing.Color]::White)
+
+	# --- Center logo со transparency ---
+	$logoPath = Join-Path $PSScriptRoot "media\graph.png"
+	if (Test-Path $logoPath) {
+		$logo = [Drawing.Image]::FromFile($logoPath)
+		$attr = New-Object Drawing.Imaging.ImageAttributes
+		($m = New-Object Drawing.Imaging.ColorMatrix).Matrix33 = 0.15
+		$attr.SetColorMatrix($m)
+		$rect = [Drawing.Rectangle]::new(($bmp.Width-450)/2, ($bmp.Height-450)/2, 450, 450)
+		$g.DrawImage($logo, $rect, 0,0,$logo.Width,$logo.Height, 'Pixel', $attr)
+		$logo.Dispose(); $attr.Dispose()
+	}
+
+	# --- Vertical watermark десно ---
+	$wmFont  = [Drawing.Font]::new("Segoe UI",15,[Drawing.FontStyle]::Bold)
+	$wmBrush = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(88,0,0,0)) # 88% opacity
+	$g.TranslateTransform($bmp.Width - 28, ($bmp.Height + $g.MeasureString("Generated by AutoPilot",$wmFont).Width)/4)
+	$g.RotateTransform(-90)
+	$g.DrawString("Generated by AutoPilot",$wmFont,$wmBrush,0,0)
+	$g.ResetTransform()
+	$wmFont.Dispose(); $wmBrush.Dispose()
+
+	# --- Footer текст ---
+	$footer = [Windows.Forms.DataVisualization.Charting.TextAnnotation]::new()
+	$footer.Text = "📊 Power Graph   $((Get-Date).ToString('dddd, dd MMMM yyyy - HH:mm:ss'))"
+	$footer.ForeColor = [Drawing.Color]::DarkMagenta
+	$footer.Font = [Drawing.Font]::new("Segoe UI Emoji",13,[Drawing.FontStyle]::Bold)
+	$footer.Alignment = [Drawing.ContentAlignment]::BottomCenter
+	$footer.AnchorX, $footer.AnchorY = 50, 92
+	$chart.Annotations.Add($footer)
+
+	# --- Постави BackImage ---
+	$tempPath = [IO.Path]::GetTempFileName()
+	$bmp.Save($tempPath, [Drawing.Imaging.ImageFormat]::Png)
+	$chartArea = $chart.ChartAreas[0]
+	$chartArea.BackImage = $tempPath
+	$chartArea.BackImageWrapMode = 'Scaled'
+	$chartArea.BackColor = $chartArea.BackSecondaryColor = $chartArea.ShadowColor = [Drawing.Color]::White
+
+	# --- Dispose ---
+	$g.Dispose(); $bmp.Dispose()
+
+    $outputFile = Join-Path $DataFolder "power_${PeriodDays}d.png"
+    $chart.SaveImage($outputFile, 'Png')
+
+    return @{
+        PowerGraph = $outputFile
+        Stats = $stats
+    }
 }
 
 ###################################################################### Graphs Script End.
