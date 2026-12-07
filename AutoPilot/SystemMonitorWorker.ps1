@@ -71,7 +71,7 @@ $hwNameCount = @{}   # колку уреди со исто име се срет�
 foreach ($hardware in $computer.Hardware) {
 	$hardware.Update()
 	$hwTypeStr = $hardware.HardwareType.ToString()
-	$hwNameCount[$hardware.Name] = 1 + [int]$hwNameCount[$hardware.Name]
+	$hwKey = [string]$hardware.Name; $hwNameCount[$hwKey] = 1 + [int]$hwNameCount[$hwKey]
 
 	foreach ($sensor in $hardware.Sensors) {
 		if ($sensor.SensorType -eq [LibreHardwareMonitor.Hardware.SensorType]::Temperature) {
@@ -86,7 +86,7 @@ foreach ($hardware in $computer.Hardware) {
 			$obj = [PSCustomObject]@{
 				HardwareType = $hwTypeStr
 				HardwareName = $hardware.Name
-				HardwareIndex = $hwNameCount[$hardware.Name]
+				HardwareIndex = $hwNameCount[$hwKey]
 				Sensor       = $sensor.Name
 				TemperatureC = $sensor.Value
 			}
@@ -278,6 +278,7 @@ function Get-CsvHeader {
 # Колони што ги нема во заглавието (нов уред) се додаваат на крајот; стариот запис останува (за новите колони е празно). Враќа додадени колони
 function Sync-CsvColumns {
 	param([string]$Path, [string[]]$Columns)
+	$ErrorActionPreference = 'Stop'   # грешките да се фатат во catch на Sync-DeviceColumns и да се запишат во логот
 	if (-not (Test-Path $Path) -or ((Get-Item $Path).Length -eq 0)) { return }
 	$existing = @(Get-CsvHeader -Path $Path)
 	$missing = @($Columns | Where-Object { $_ -and ($existing -notcontains $_) })
@@ -325,6 +326,7 @@ $Global:MonoClock = [System.Diagnostics.Stopwatch]::StartNew()
 # --- Проверка за нови уреди: само еднаш, на старт на worker-от ---
 $Global:DevicesChecked = $false
 $Global:PowerDevicesChecked = $false
+$Global:GpuTempMulti = $null   # 1 или 2+ GPU за температура: се одредува на старт (прв циклус)
 
 # === GLAVEN LOOP ===
 while ($true) {
@@ -409,7 +411,7 @@ foreach ($item in $tempData) {
 
 	$tempRounded = [math]::Round([double]$item.TemperatureC, 2)  # заокружи на 1 децимала
 
-	$devName = if ($item.HardwareIndex -gt 1) { "$($item.HardwareName) $($item.HardwareIndex)" } else { $item.HardwareName }   # 2+ исти уреди: " 2", " 3"...
+	$devName = if ($item.HardwareIndex -gt 1) { "$($item.HardwareName) $($item.HardwareIndex)" } else { [string]$item.HardwareName }   # 2+ исти уреди: " 2", " 3"...
 	switch ($item.HardwareType) {
 		"Cpu"         { $cpuTempVal = $tempRounded }
 		"GpuAmd"      { $gpuTempVal = $tempRounded; $gpuTemps[$devName] = $tempRounded }
@@ -589,15 +591,23 @@ $cpuLoad = (Get-Counter '\Processor(_Total)\% Processor Time').CounterSamples.Co
 			GPU_Temp  = $gpuTempVal
 			MB_Temp   = $mbTempVal
 		}
-		# --- GPU температури: 1 GPU = колона GPU_Temp (како досега); 2+ GPU = посебна колона за секој GPU ---
-		$gpuTempCols = @("GPU_Temp")
-		if ($gpuTemps.Count -gt 1) {
-			$gpuTempCols = @()
+		# --- GPU температури: 1 GPU = колона GPU_Temp (како досега); 2+ GPU = посебна колона за секој GPU. Одлуката и колоните се одредуваат САМО на старт (прв циклус) ---
+		if ($null -eq $Global:GpuTempMulti) {
+			$Global:GpuColMap = [ordered]@{}   # GPU име -> име на колона
+			foreach ($gpuName in $gpuTemps.Keys) { $Global:GpuColMap[$gpuName] = "GPU_$($gpuName -replace '\s','_' -replace '[^a-zA-Z0-9_]','')_Temp" }
+			$Global:GpuTempMulti = ($Global:GpuColMap.Count -gt 1)
+			$Global:GpuTempCols = @("GPU_Temp")
+			if ($Global:GpuTempMulti) {
+				$Global:GpuTempCols = @($Global:GpuColMap.Values)
+				# ако CSV веќе има стара колона GPU_Temp (од 1 GPU), и за неа продолжува да се пресметува дневен просек
+				if ((Test-Path $tempCsv) -and ((Get-CsvHeader -Path $tempCsv) -contains 'GPU_Temp')) { $Global:GpuTempCols += 'GPU_Temp' }
+			}
+		}
+		$gpuTempCols = $Global:GpuTempCols
+		if ($Global:GpuTempMulti) {
 			$tempObj.PSObject.Properties.Remove('GPU_Temp')
-			foreach ($gpuName in $gpuTemps.Keys) {
-				$gpuCol = "GPU_$($gpuName -replace '\s','_' -replace '[^a-zA-Z0-9_]','')_Temp"
-				$tempObj | Add-Member -NotePropertyName $gpuCol -NotePropertyValue $gpuTemps[$gpuName]
-				$gpuTempCols += $gpuCol
+			foreach ($gpuName in $Global:GpuColMap.Keys) {
+				if ($gpuTemps.Contains($gpuName)) { $tempObj | Add-Member -NotePropertyName $Global:GpuColMap[$gpuName] -NotePropertyValue $gpuTemps[$gpuName] -Force }
 			}
 		}
 
@@ -775,7 +785,7 @@ $cpuLoad = (Get-Counter '\Processor(_Total)\% Processor Time').CounterSamples.Co
 		# --- Дневни просеци ---
 		if ($today -gt $Global:LastDailyAverageDate.Date) {
 			$prevDay = $Global:LastDailyAverageDate.Date
-			$tempColumns = @("CPU_Temp") + $gpuTempCols + @("MB_Temp") + ($diskTemps.Keys | ForEach-Object { "Disk_$($_ -replace '\s','_' -replace '[^a-zA-Z0-9_]','')_Temp" })
+			$tempColumns = @("CPU_Temp") + $gpuTempCols + @("MB_Temp") + @($diskTemps.Keys | ForEach-Object { "Disk_$($_ -replace '\s','_' -replace '[^a-zA-Z0-9_]','')_Temp" })
 			$loadColumns = @("CPU_Load","RAM_Usage_Percent")
 	    
 		# --- Додај ги сите GPU колони динамички ---
